@@ -31,8 +31,10 @@ assert.equal(saved.projects[0].pages[1].aiChats[0].messages.length,0);
 
 const apply=html.match(/async function applyBg\(spec,source="AI 设计",targetPageId=page\(\)\.id,allowReviewFailed=false\)\{[\s\S]*?\n\}/)?.[0];
 assert.ok(apply,"target-page apply function missing");
+const backgroundState=html.match(/function backgroundStateForPage\(spec\)\{[^\n]+\}/)?.[0];assert.ok(backgroundState);
 const pages=[{id:1,name:"第 1 页",height:1123,bg:null,elements:[],designLayerIds:[],aiChats:[{id:"source",messages:[]}],selectedAssetIds:[]},{id:2,name:"第 2 页",height:2246,bg:null,elements:[],designLayerIds:[],aiChats:[{id:"target",messages:[]}],selectedAssetIds:[]}];
-const scene=vm.createContext({state:{pages,cur:0},page:()=>pages[scene.state.cur],pageHeight:p=>p.height,uid:()=>"new-layer",describeBgChanges:()=>"测试背景",renderPage:()=>{},renderChat:()=>{},fitScale:()=>{},persist:()=>{},toast:()=>{},SERVER:false,aiPending:false,aiPreview:null,previewComparing:false,selectedId:null});
+const scene=vm.createContext({state:{pages,cur:0},page:()=>pages[scene.state.cur],pageHeight:p=>p.height,uid:()=>"new-layer",describeBgChanges:()=>"测试背景",renderPage:()=>{},renderChat:()=>{},fitScale:()=>{},persist:()=>{},toast:()=>{},structuredClone,SERVER:false,aiPending:false,aiPreview:null,previewComparing:false,selectedId:null});
+vm.runInContext(backgroundState,scene);
 vm.runInContext(apply,scene);
 vm.runInContext('applyBg({background:{type:"solid",color:"#ffffff"},layers:[{type:"image",assetId:"asset-2",x:20,y:100,w:200,h:200}]},"AI 设计",2)',scene);
 assert.equal(pages[0].elements.length,0,"source page must remain untouched");
@@ -41,4 +43,20 @@ assert.equal(pages[1].elements[0].y,200,"layers should scale to target page heig
 assert.equal(pages[1].selectedAssetIds[0],"asset-2");
 assert.equal(scene.state.cur,1);
 assert.equal(pages[0].aiChats[0].id,"source","source chat must stay on source page");
+{
+  const saved={id:'old-sticker',type:'image',assetId:'approved-star',x:400,y:800,w:100,h:100};
+  const target={id:3,height:1123,bg:{background:{type:'solid',color:'#996644'}},elements:[saved],designLayerIds:[saved.id],selectedAssetIds:[saved.assetId]};
+  const changes=[],patchScene=vm.createContext({state:{pages:[target],cur:0},page:()=>target,pageHeight:p=>p.height,uid:()=>`new-${target.elements.length}`,describeBgChanges:()=>'',renderPage:()=>{},renderChat:()=>{},fitScale:()=>{},persist:()=>{},toast:message=>changes.push(message),pageMatchesEditSnapshot:async()=>true,withBackgroundTypography:e=>e,structuredClone,SERVER:false,aiPending:false,aiPreview:null,previewComparing:false,selectedId:null});
+  vm.runInContext(backgroundState,patchScene);
+  vm.runInContext(apply,patchScene);
+  const draft={sourcePageId:3,sourcePageSnapshot:{pageId:'3',signature:'same'},contractPatch:true,reviewFailed:true,pageHeight:1123,background:{type:'solid',color:'#996644'},layers:[{type:'image',assetId:'pending-fire',x:20,y:20,w:150,h:150}],baseAppliedIds:[saved.id],preserveElementIds:[saved.id]};
+  await vm.runInContext(`applyBg(${JSON.stringify({...draft,preserveElementIds:[]})},'AI 设计',3,true)`,patchScene);
+  assert.equal(target.elements.length,1,'tampered patch must not erase existing content');
+  assert(changes.some(message=>message.includes('缺少原有素材')));
+  await vm.runInContext(`applyBg(${JSON.stringify(draft)},'AI 设计',3,true)`,patchScene);
+  assert.equal(target.elements.length,2,'patch should keep old asset and add preview asset');
+  assert(target.elements.some(element=>element.id===saved.id));
+  assert(target.elements.some(element=>element.assetId==='pending-fire'));
+  assert.equal(target.bg.baseAppliedIds,undefined,'operational contract must not pollute saved background');
+}
 console.log("page chat, assets, and target apply checks passed");

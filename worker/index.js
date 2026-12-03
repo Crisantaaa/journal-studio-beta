@@ -109,7 +109,7 @@ async function assetApi(input,auth){
     let bytes;try{bytes=Uint8Array.from(atob(a.data),c=>c.charCodeAt(0));}catch{return json({error:"图片编码错误"},400);}
     if(bytes.byteLength>MAX_ASSET)return json({error:"单个素材不能超过 8 MB"},413);
     const ext={"image/jpeg":"jpg","image/png":"png","image/webp":"webp"}[a.mime];
-    const base={id:a.id,ext,mime:a.mime,name:String(a.name||"未命名素材").slice(0,120),tags:Array.isArray(a.tags)?a.tags.slice(0,20).map(t=>String(t).slice(0,32)):[],aiTags:Array.isArray(a.aiTags)?a.aiTags.slice(0,16).map(t=>String(t).slice(0,32)):[],description:String(a.description||"").slice(0,240),color:/^#[0-9a-fA-F]{6}$/.test(a.color||"")?a.color:"#cccccc",sourceUrl:String(a.sourceUrl||"").slice(0,500),license:String(a.license||"").slice(0,120),author:String(a.author||"").slice(0,120),createdAt:new Date().toISOString()};
+    const base={id:a.id,ext,mime:a.mime,name:String(a.name||"未命名素材").slice(0,120),tags:Array.isArray(a.tags)?a.tags.slice(0,20).map(t=>String(t).slice(0,32)):[],aiTags:Array.isArray(a.aiTags)?a.aiTags.slice(0,16).map(t=>String(t).slice(0,32)):[],description:String(a.description||"").slice(0,240),color:/^#[0-9a-fA-F]{6}$/.test(a.color||"")?a.color:"#cccccc",sourceUrl:String(a.sourceUrl||"").slice(0,500),license:String(a.license||"").slice(0,120),author:String(a.author||"").slice(0,120),origin:["ai_generated","auto_import"].includes(a.origin)?a.origin:"manual_upload",approved:!["ai_generated","auto_import"].includes(a.origin),createdAt:new Date().toISOString()};
     if(items.some(x=>x.id===base.id))return json({error:"素材 ID 已存在"},409);
     for(const folder of [FOLDER,ASSETS]){const made=await dav(folder,"MKCOL",auth);if(!made.ok&&made.status!==405)return json({error:"建立素材目录失败"},502);}
     const uploaded=await dav(ASSETS+base.id+"."+ext,"PUT",auth,bytes,{"Content-Type":a.mime,"If-None-Match":"*"});
@@ -119,6 +119,7 @@ async function assetApi(input,auth){
     const item=items.find(x=>x.id===input.id);
     if(!item)return json({error:"素材不存在"},404);
     const patch=input.patch||{};
+    if(patch.approved===true)item.approved=true;
     if(patch.name!==undefined)item.name=String(patch.name).slice(0,120);
     if(Array.isArray(patch.tags))item.tags=patch.tags.slice(0,20).map(t=>String(t).slice(0,32));
     if(Array.isArray(patch.aiTags))item.aiTags=patch.aiTags.slice(0,16).map(t=>String(t).slice(0,32));
@@ -238,15 +239,17 @@ export default {async fetch(request,env){
       const input=await request.json();
       const access=await aiAccess(input,env);if(access.error)return access.error;const aiKey=access.key;
       if(!aiKey||!Array.isArray(input.messages))return json({error:"AI 服务尚未配置，请联系管理员设置统一 API Key"},503);
-      const vision=input.purpose==="vision";
+      const vision=["vision","design-vision","design-page-vision"].includes(input.purpose);
+      const contract=["design-contract","design-contract-review"].includes(input.purpose);
       const planning=input.purpose==="design-plan";
       if(vision){
         const images=input.messages.flatMap(m=>Array.isArray(m.content)?m.content.filter(p=>p.type==="image_url"):[]);
         if(images.length<1||images.length>6||input.messages.length>2||JSON.stringify(input.messages).length>1800000||images.some(p=>p.image_url?.detail!=="low"||!(/^(data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]{1,300000}|https:\/\/upload\.wikimedia\.org\/[^\s]+)$/.test(p.image_url?.url||""))))return json({error:"视觉筛选最多接收 6 张低清缩略图"},400);
       }
-      const settings=vision?{max_tokens:350,temperature:0,enable_thinking:false}:input.purpose==="design-layout"?{max_tokens:180,temperature:0,enable_thinking:false,stop:["\n"]}:planning?{max_tokens:650,enable_thinking:false,response_format:{type:"json_object"}}:input.purpose==="design-render"?{max_tokens:1300,enable_thinking:false,response_format:{type:"json_object"}}:{max_tokens:3000,enable_thinking:false};
-      const upstream=await fetch("https://api.siliconflow.cn/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+aiKey,"Content-Type":"application/json"},body:JSON.stringify({model:vision?"Qwen/Qwen3.5-35B-A3B":"XingChenAGI/Xing4.0-29B",messages:input.messages,stream:!vision,...settings})});
-      if(!upstream.ok||vision)return new Response(await upstream.text(),{status:upstream.status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
+      const settings=input.purpose==="design-contract"?{max_tokens:4096,temperature:0,enable_thinking:true,thinking:{type:"enabled"},reasoning_effort:"low",response_format:{type:"json_object"}}:input.purpose==="design-contract-review"?{max_tokens:1200,temperature:0,enable_thinking:false,response_format:{type:"json_object"}}:input.purpose==="design-page-vision"?{max_tokens:900,temperature:0,enable_thinking:false,response_format:{type:"json_object"}}:input.purpose==="design-vision"?{max_tokens:280,temperature:0,enable_thinking:false,response_format:{type:"json_object"}}:vision?{max_tokens:350,temperature:0,enable_thinking:false}:input.purpose==="design-layout"?{max_tokens:180,temperature:0,enable_thinking:false,stop:["\n"]}:planning?{max_tokens:650,enable_thinking:false,response_format:{type:"json_object"}}:input.purpose==="design-render"?{max_tokens:1300,enable_thinking:false,response_format:{type:"json_object"}}:{max_tokens:3000,enable_thinking:false};
+      const model=contract||["design-vision","design-page-vision"].includes(input.purpose)?"zai-org/GLM-5.3-Flash":vision?"Qwen/Qwen3.5-35B-A3B":"XingChenAGI/Xing4.0-29B";
+      const upstream=await fetch("https://api.siliconflow.cn/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+aiKey,"Content-Type":"application/json"},body:JSON.stringify({model,messages:input.messages,stream:!vision&&!contract,...settings})});
+      if(!upstream.ok||vision||contract)return new Response(await upstream.text(),{status:upstream.status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
       return json(await collectAiStream(upstream.body));
     }catch(error){return json({error:"AI 接口连接失败："+String(error?.message||error?.name||"网络错误").slice(0,180)},502);}
   }

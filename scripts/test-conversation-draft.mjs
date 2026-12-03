@@ -1,3 +1,4 @@
+import { createRuntimeContext } from "./runtime-test-context.mjs";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import vm from "node:vm";
@@ -10,11 +11,11 @@ const base={background:{type:"gradient",stops:["#a6483d","#c69a55"]},generator:{
   {type:"image",groupId:"g1",assetId:"old-plant",x:500,y:100,w:200,h:240,angle:8,opacity:1},
   {type:"image",groupId:"g2",assetId:"old-cup",x:350,y:640,w:190,h:200,angle:0,opacity:1}
 ],groups:[{id:"g1",subject:"绿色植物"},{id:"g2",subject:"咖啡杯"}],requirements:[{id:"old-background",type:"background",value:"红金底色"},{id:"old-user",type:"user_request",value:"初始要求"}],writingZone:"左侧书写"};
-const context=vm.createContext({PAGE_W:794,structuredClone,page:()=>({id:"page-1"}),console,
+const context=createRuntimeContext({PAGE_W:794,structuredClone,page:()=>({id:"page-1"}),console,
   requestDesignReply:async()=>JSON.stringify({edits:[{action:"restyle",groupId:"g1",subject:"绿色植物",instruction:"更清爽的线条",position:"keep"}]}),
   generateKolorsScene:async()=>({layers:[{type:"image",assetId:"new-plant",x:0,y:0,w:100,h:100}]}),
   explicitBackgroundPlan:()=>null,applyBackgroundPlan:()=>{}});
-vm.runInContext(source+"\n"+materialSource,context);
+vm.runInContext(source+"\n"+materialSource+"\n"+html.slice(html.indexOf("function expandDistributedBotanicalGroups("),html.indexOf("function editablePatternLayers(")),context);
 const initialInstruction=context.parseDesignInstruction("请为当前页设计背景。红金色画布，绿色植物清爽线条，装饰 3–5 处");
 assert.equal(context.backgroundToneAdjustment("背景保持不变，植物颜色浅一些"),null);
 assert.equal(context.backgroundToneAdjustment("背景照旧，植物颜色浅一些"),null);

@@ -40,7 +40,7 @@ async function remoteAddAsset(file,meta={}){
   }
   const id=crypto.randomUUID();
   const name=meta.name||file.name.replace(/\.[^.]+$/g,"");
-  const result=await remoteAssetRequest("assets-add",{asset:{id,mime:file.type,data,name,tags:meta.tags||name.split(/[\s_\-]+/).filter(x=>x.length>1).slice(0,8),...analysis,color,sourceUrl:meta.sourceUrl||"",license:meta.license||"",author:meta.author||""}});
+  const result=await remoteAssetRequest("assets-add",{asset:{id,mime:file.type,data,name,tags:meta.tags||name.split(/[\s_\-]+/).filter(x=>x.length>1).slice(0,8),...analysis,color,sourceUrl:meta.sourceUrl||"",license:meta.license||"",author:meta.author||"",origin:meta.origin||"manual_upload",approved:meta.origin?false:true}});
   libraryAssets=result.items;renderLibrary();return id;
 }
 async function remoteUpdateAsset(id,patch){const result=await remoteAssetRequest("assets-update",{id,patch});libraryAssets=result.items;renderLibrary();}

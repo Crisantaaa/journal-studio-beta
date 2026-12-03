@@ -1,3 +1,4 @@
+import { createRuntimeContext } from "./runtime-test-context.mjs";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import vm from "node:vm";
@@ -19,7 +20,7 @@ const repairSource=extract("async function regenerateReviewedSubject\\(spec,deci
 
 const staleToasts=[];
 const page={id:"page-1",height:1123,bg:{type:"solid",color:"#fff"},elements:[{id:"target",type:"image",assetId:"before",x:10,y:20,w:100,h:100}],strokes:[]};
-const scene=vm.createContext({crypto:webcrypto,TextEncoder,PAGE_W:794,state:{pages:[page],cur:0},page:()=>page,pageHeight:p=>p.height,aiPending:false,toast:text=>staleToasts.push(text)});
+const scene=createRuntimeContext({crypto:webcrypto,TextEncoder,PAGE_W:794,state:{pages:[page],cur:0},page:()=>page,pageHeight:p=>p.height,aiPending:false,toast:text=>staleToasts.push(text)});
 vm.runInContext("async function capturePageEditSnapshot(p){"+snapshotSource+"\nasync function applyBg(spec,source=\"AI 设计\",targetPageId=page().id,allowReviewFailed=false){"+applySource,scene);
 const sourceSnapshot=await vm.runInContext("capturePageEditSnapshot(page())",scene);
 page.elements[0].x=45;
@@ -40,18 +41,18 @@ assert.ok(!page.elements.some(element=>element.id==="new-design-layer"),"old gen
 assert.equal(page.designLayerIds.length,1);
 
 const requirementHelpers={materialBackgroundRemovalRequested:request=>/去掉.{0,20}背景/.test(request),wantsSeparateDecorations:request=>/分开|分散|多处/.test(request)};
-const checkContext=vm.createContext(requirementHelpers);
+const checkContext=createRuntimeContext(requirementHelpers);
 vm.runInContext("function designRequirementChecklist(decision,groups=decision.groups||[],userRequest=\"\"){"+checklistSource,checkContext);
 const checklist=vm.runInContext(`designRequirementChecklist({groups:[{id:"g1",subject:"灯泡"}],mustKeep:["杯子保持不变"],objectsToPreserve:["杯子"],requiredColors:["红色"],preserveBackground:true},undefined,"保留红色，只改灯泡")`,checkContext);
 assert.deepEqual(Array.from(checklist,item=>item.type),["subject","preserve","color","preserve_background","user_request"]);
 const preservePage={elements:[{id:"glass-element",type:"image",assetId:"glass"},{id:"other-element",type:"image",assetId:"other"}]};
-const preserveContext=vm.createContext({...requirementHelpers,libraryAssets:[{id:"glass",name:"高脚杯插画"},{id:"other",name:"云朵"}]});
+const preserveContext=createRuntimeContext({...requirementHelpers,libraryAssets:[{id:"glass",name:"高脚杯插画"},{id:"other",name:"云朵"}]});
 vm.runInContext("function designRequirementChecklist(decision,groups=decision.groups||[],userRequest=\"\"){"+checklistSource,preserveContext);
 const protectedIds=vm.runInContext(`preservedElementIds({objectsToPreserve:["高脚杯"]},${JSON.stringify(preservePage)})`,preserveContext);
 assert.deepEqual(Array.from(protectedIds),["glass-element"]);
 
 let reviewPayload;
-const reviewContext=vm.createContext({REMOTE:false,aiAccount:()=>({}),designPreviewThumbnail:async()=>"data:image/jpeg;base64,dGVzdA==",fetch:async(_url,options)=>{reviewPayload=JSON.parse(options.body);return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({score:3,comment:"看起来不错",issue:"none",requirementResults:[]})}}]}),{status:200,headers:{"Content-Type":"application/json"}});}});
+const reviewContext=createRuntimeContext({REMOTE:false,aiAccount:()=>({}),designPreviewThumbnail:async()=>"data:image/jpeg;base64,dGVzdA==",fetch:async(_url,options)=>{reviewPayload=JSON.parse(options.body);return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({score:3,comment:"看起来不错",issue:"none",requirementResults:[]})}}]}),{status:200,headers:{"Content-Type":"application/json"}});}});
 vm.runInContext("async function reviewDesignPreview(spec,request,key,height){"+reviewSource+"\nfunction designReviewProblem(review){"+problemSource,reviewContext);
 const review=await vm.runInContext(`reviewDesignPreview({requirements:[{id:"color-1",type:"color",value:"红色"}]},"用户要求红色","",1123)`,reviewContext);
 assert.equal(reviewPayload.messages[0].content[0].text.includes("color-1"),true,"review prompt must carry checklist IDs");
@@ -59,7 +60,7 @@ assert.equal(review.unmetRequirements.length,1,"missing per-item review evidence
 assert.equal(vm.runInContext(`designReviewProblem(${JSON.stringify(review)})`,reviewContext),"requirement_unmet");
 
 let repairedCalls=[];
-const repairContext=vm.createContext({libraryAssets:[{id:"replacement-image"}],REMOTE:false,validateComposedSpec:()=>true,generateKolorsScene:async decision=>{repairedCalls.push(decision.groups[0].subject);return {layers:[{type:"image",assetId:"replacement-image",groupId:decision.groups[0].id,x:0,y:0,w:20,h:20}]};},page:()=>({elements:[]}),pageMatchesEditSnapshot:async()=>true,limitedEditReviewLayers:()=>[]});
+const repairContext=createRuntimeContext({libraryAssets:[{id:"replacement-image"},{id:"old-1"},{id:"old-2"}],REMOTE:false,generateKolorsScene:async decision=>{repairedCalls.push(decision.groups[0].subject);return {layers:[{type:"image",assetId:"replacement-image",groupId:decision.groups[0].id,x:0,y:0,w:20,h:20}]};},page:()=>({elements:[]}),pageMatchesEditSnapshot:async()=>true,limitedEditReviewLayers:()=>[]});
 vm.runInContext("async function regenerateReviewedSubject(spec,decision,review,height,key,waiting){"+repairSource,repairContext);
 const repairSpec={groups:[{id:"g1",subject:"灯泡"},{id:"g2",subject:"高脚杯"}],layers:[{type:"image",assetId:"old-1",groupId:"g1",x:10,y:20,w:100,h:100},{type:"image",assetId:"old-2",groupId:"g2",x:200,y:300,w:80,h:120}],limitedEdit:false};
 repairContext.repairSpec=repairSpec;

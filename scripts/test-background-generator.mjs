@@ -1,3 +1,4 @@
+import { createRuntimeContext } from "./runtime-test-context.mjs";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import vm from "node:vm";
@@ -7,7 +8,7 @@ const generator=html.match(/function backgroundGeneratorLayer\(generator\)\{[\s\
 const roles=html.match(/function explicitBackgroundPlan\(request,pageId,parsedBackground=\{\}\)\{[\s\S]*?\r?\nfunction parseKolorsLayoutReply/)?.[0].replace(/\r?\nfunction parseKolorsLayoutReply$/,'');
 const removal=html.match(/function materialBackgroundRemovalRequested\(text\)\{[\s\S]*?\r?\nfunction revisionBackgroundRequested/)?.[0].replace(/\r?\nfunction revisionBackgroundRequested$/,'');
 assert.ok(generator&&roles&&removal,"background generator and role separation must exist");
-const context=vm.createContext({structuredClone,encodeURIComponent});
+const context=createRuntimeContext({structuredClone,encodeURIComponent});
 vm.runInContext(generator+"\n"+removal+"\n"+roles,context);
 
 const request="请为当前页设计背景。整页红金色渐变背景，点缀绿色植物，中央留白";
@@ -21,7 +22,7 @@ assert.deepEqual(Array.from(separated.backgroundPlan.background.stops),["#a6483d
 assert.equal(separated.backgroundPlan.generator.family,"wash");
 assert.equal(separated.backgroundPlan.generator.blankZone,"center");
 const spec={background:{type:"solid",color:"#ffffff"},layers:[{type:"image",groupId:"g2",assetId:"plant"}]};
-vm.runInContext(`applyBackgroundPlan(spec,separated.backgroundPlan)`,vm.createContext({...context,spec,separated}));
+vm.runInContext(`applyBackgroundPlan(spec,separated.backgroundPlan)`,createRuntimeContext({...context,spec,separated}));
 assert.equal(spec.background.stops[0],"#a6483d");
 assert.equal(spec.layers.length,1,"background must stay outside movable image layers");
 

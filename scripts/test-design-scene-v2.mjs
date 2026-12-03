@@ -1,3 +1,4 @@
+import {createRuntimeContext} from "./runtime-test-context.mjs";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import vm from "node:vm";
@@ -7,7 +8,7 @@ const pathSource=html.match(/const SAFE_VECTOR_PATH=[\s\S]*?\r?\nfunction render
 const parserSource=html.match(/function cleanAiBody\(text\)[\s\S]*?\r?\nfunction pushMsg\(/)?.[0].replace(/\r?\nfunction pushMsg\($/,'');
 const sceneSource=html.match(/function validateComposedSpec\(spec,allowedIds,height\)[\s\S]*?\r?\nasync function designPreviewThumbnail/)?.[0].replace(/\r?\nasync function designPreviewThumbnail$/,'');
 assert.ok(pathSource&&parserSource&&sceneSource);
-const context=vm.createContext({PAGE_W:794,MOTIF_PATHS:{},libraryAssets:[],page:()=>({}),pageHeight:()=>1123,cleanAiBody:undefined});
+const context=createRuntimeContext({PAGE_W:794,MOTIF_PATHS:{},libraryAssets:[],page:()=>({}),pageHeight:()=>1123,cleanAiBody:undefined});
 vm.runInContext(pathSource+"\n"+parserSource+"\n"+sceneSource,context);
 const plan={groups:[{id:"g1",subject:"灯泡"},{id:"g2",subject:"餐布"},{id:"g3",subject:"高脚杯"}],writingZone:"左侧",mustHave:["红色格子餐布"]};
 const layers=[
@@ -21,10 +22,10 @@ const valid=parse(scene);
 assert.equal(valid.groups.length,3);
 assert.equal(valid.layers[0].pathData,layers[0].pathData);
 assert.equal(valid.layers[0].groupId,"g1");
-assert.throws(()=>parse({...scene,layers:layers.slice(0,2)}),/视觉组合/);
+assert.throws(()=>parse({...scene,layers:layers.slice(0,2)}),e=>e.report?.errors.some(item=>item.code==="SUBJECT_MISSING"));
 assert.throws(()=>parse({...scene,layers:[{...layers[0],pathData:'M0 0" onload="alert(1)'},...layers.slice(1)]}),/图层无效/);
 assert.throws(()=>parse({...scene,layers:[{...layers[0],assetId:"fabricated",type:"image"},...layers.slice(1)]}),/图层无效/);
-assert.throws(()=>vm.runInContext(`parseDesignScene(${JSON.stringify(JSON.stringify(scene))},${JSON.stringify(plan)},new Set(),1123,"装饰组数：适中；每组细节程度：有层次的细节")`,context),/每组至少需要两层细节/);
+assert.throws(()=>vm.runInContext(`parseDesignScene(${JSON.stringify(JSON.stringify(scene))},${JSON.stringify(plan)},new Set(),1123,"装饰组数：适中；每组细节程度：有层次的细节")`,context),/每组至少需要 2 层细节/);
 const normalized=vm.runInContext(`parseDesignGroup(${JSON.stringify(JSON.stringify({layers:[{type:"shape",shape:"ellipse",fill:"#d7ae67",cx:500,cy:180,rx:40,ry:30},{type:"shape",shape:"path",pathData:"M400 100 L500 180",stroke:"#bb4c46",strokeWidth:3}]}))},{id:"g1",subject:"灯泡"},new Set(),1123,{x:400,y:80,w:200,h:240})`,context);
 assert.equal(normalized[0].x,460);
 assert.equal(normalized[1].pathSpace,"page");

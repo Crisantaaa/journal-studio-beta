@@ -1,3 +1,4 @@
+import { createRuntimeContext } from "./runtime-test-context.mjs";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import vm from "node:vm";
@@ -13,10 +14,10 @@ const limitedSource=html.match(/function limitedEditCandidates\(decision,element
 assert.ok(source&&layoutSource&&decisionSource&&requirementSource&&rolesSource&&reviewSource&&limitedSource);
 let next=0;
 const calls=[];
-const context=vm.createContext({PAGE_W:794,REMOTE:false,File,Blob,structuredClone,selectedId:"",
+const context=createRuntimeContext({PAGE_W:794,REMOTE:false,File,Blob,structuredClone,selectedId:"",
   aiAccount:()=>({}),
   fetch:async(_url,options)=>{calls.push(JSON.parse(options.body));return new Response(new Blob([Uint8Array.from([137,80,78,71,13,10,26,10])],{type:"image/png"}));},
-  remoteAddAsset:async(_file,meta)=>{assert.ok(meta.aiTags?.length);return `generated-${++next}`;}
+  remoteAddAsset:async(_file,meta)=>{assert.ok(meta.aiTags?.length);const id=`generated-${++next}`;context.libraryAssets??=[];context.libraryAssets.push({...meta,id});return id;}
 });
 vm.runInContext(decisionSource+"\n"+requirementSource+"\n"+rolesSource+"\n"+layoutSource+"\n"+source+"\n"+reviewSource+"\n"+limitedSource,context);
 const parsedBrief=vm.runInContext(`fallbackDesignDecision("根据已有的素材生成简笔画风的灯泡和高脚杯，整个画面的画布都做成红色格子餐布的感觉",[])`,context);
@@ -46,7 +47,7 @@ const separatedColors=context.kolorsSubjectPrompt({id:"g1-part1",subject:"绿色
 assert.match(separatedColors,/Minimal clean botanical line art/);
 assert.match(separatedColors,/#3f7653/);
 assert.doesNotMatch(separatedColors,/#a6483d|#c69a55|红色|金色/,"background colors must not leak into botanical material");
-assert.ok(context.kolorsScenePlacement({id:"g1-part1",subject:"绿色植物",x:5,y:30,w:20,h:20},0,1123,"左侧书写").x<290,"distributed motifs may occupy different page regions");
+assert.ok(context.kolorsScenePlacement({id:"g1-part1",subject:"绿色植物",x:5,y:30,w:20,h:20},0,1123,"左侧书写").x>397,"writing-zone constraints apply to distributed motifs too");
 assert.deepEqual(Array.from(merged.requiredColors),["红色"]);
 const limitedRequest="仅修改餐盘素材，现在花纹出现了对接不上的问题，并且要缩小些，放在左下角；灯泡素材比例适当，不需要景深氛围灯泡背景，仅保留灯泡即可，高脚杯保持不变，整个背景保持不变";
 const limitedDecision=vm.runInContext(`fallbackDesignDecision(${JSON.stringify(limitedRequest)},[])`,context);

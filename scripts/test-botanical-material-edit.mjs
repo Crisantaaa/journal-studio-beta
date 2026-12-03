@@ -1,3 +1,4 @@
+import { createRuntimeContext } from "./runtime-test-context.mjs";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import vm from "node:vm";
@@ -5,7 +6,7 @@ import vm from "node:vm";
 const html=readFileSync(new URL("../worker/index.html",import.meta.url),"utf8");
 const source=html.match(/function materialPlanForRequest\(request,prior=null\)\{[\s\S]*?\r?\nfunction materialPlanForRevision/)?.[0].replace(/\r?\nfunction materialPlanForRevision$/,'');
 assert.ok(source,"material edit parser missing");
-const context=vm.createContext({});
+const context=createRuntimeContext({});
 vm.runInContext(source,context);
 const plan=(request,prior=null)=>vm.runInContext(`materialPlanForRequest(${JSON.stringify(request)},${JSON.stringify(prior)})`,context);
 const green=plan("绿色植物素材");
@@ -28,7 +29,7 @@ const extract=(start,end)=>{
   assert.ok(block.startsWith(start)&&block.length>start.length,`missing ${start}`);
   return block;
 };
-const draw=vm.createContext({PAGE_W:794,materialPlanForRequest:context.materialPlanForRequest,
+const draw=createRuntimeContext({PAGE_W:794,materialPlanForRequest:context.materialPlanForRequest,
   kolorsScenePlacement:(_group,index)=>({x:index*100,y:index*150,w:180,h:200}),
   distributedBotanicalPlacement:index=>({x:index*100,y:index*150,w:180,h:200})});
 vm.runInContext(extract("async function createDistributedBotanicalLayers(","async function reviseChatDesign(")+extract("function botanicalLineArtLayers(","function expandDistributedBotanicalGroups(")+extract("async function generateKolorsScene(","function limitedEditCandidates("),draw);
