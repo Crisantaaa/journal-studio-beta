@@ -7,7 +7,6 @@ const run=(text,requirements,prior=null)=>{
   const result=compileBackground(doc,{prior});
   return {doc,...result};
 };
-
 {
   const {doc,spec}=run('什么都不要。白纸。最多一条细线。就这样。',[
     req('r1','什么都不要','negative',{target:'decoration'}),req('r2','白纸','surface',{color:'#FFFFFF'}),req('r3','最多一条细线','layout',{border:{width_px:1,style:'solid',color:'#000000',alpha:1}})]);
@@ -106,8 +105,91 @@ assert.throws(()=>parseBackgroundContract(JSON.stringify({mode:'create',requirem
   assert(crowdedResult.spec.unfulfilled.some(item=>item.requirementId==='r2'),'low density conflict must be reported without removing old images');
   assert.equal(crowdedResult.spec.layers.filter(layer=>layer.type==='image').length,2);
 }
+{
+  const text='天马行空梦幻感的背景渲染，并创作3处独角兽的素材';
+  const doc=parseBackgroundContract(JSON.stringify({mode:'create',requirements:[req('r1','梦幻感','atmosphere',{effect:'glow',intensity:'low'}),req('r2','创作3处独角兽的素材','subject',{name:'独角兽的素材'},'add')]}),text);
+  assert.equal(doc.requirements[1].value.name,'独角兽');
+  assert.deepEqual({...doc.requirements[1].value.count},{min:3,max:3});
+  const {spec,plan}=compileBackground(doc);assert.equal(plan.filter(op=>op.type==='PlaceSubject').length,3);
+  assert(spec.layers.some(layer=>layer.effect==='glow'));
+  for(const op of plan.filter(op=>op.type==='PlaceSubject'))spec.layers.push({type:'image',assetId:'unicorn',requirementIds:op.requirementIds,instanceIndex:op.instanceIndex,...op.box});
+  assert.equal(verifyBackground(doc,spec,{allowedIds:new Set(['unicorn'])}).ok,true);
+  spec.layers.pop();assert(verifyBackground(doc,spec,{allowedIds:new Set(['unicorn'])}).failures.some(f=>f.reason.includes('主体数量不符')));
+}
+{
+  const text='淡红色背景，金色植物线条花纹装饰，三处装饰';
+  const doc=parseBackgroundContract(JSON.stringify({mode:'create',requirements:[req('r1','淡红色背景','surface',{color:'#F3C9C9'}),req('r2','金色植物线条花纹装饰','subject',{name:'植物线条花纹装饰',style:'illustration'},'add')]}),text);
+  const subject=doc.requirements[1];assert.equal(subject.value.name,'植物');assert.equal(subject.value.colorName,'金色');assert.equal(subject.value.style,'pencil_sketch');assert.equal(subject.value.count.min,3);
+  const {plan}=compileBackground(doc);assert.equal(plan.filter(op=>op.type==='PlaceSubject').length,3);assert(plan.filter(op=>op.type==='PlaceSubject').every(op=>op.color==='#D2B36D'));
+  assert.throws(()=>parseBackgroundContract(JSON.stringify({mode:'create',requirements:[req('r1','金色植物线条花纹装饰','subject',{name:'植物',count:2},'add')]}),text),/主体数量与原话不符/);
+  const range=parseBackgroundContract(JSON.stringify({mode:'create',requirements:[req('r1','三四处金色植物装饰','subject',{name:'植物'},'add')]}),'三四处金色植物装饰');
+  assert.deepEqual({...range.requirements[0].value.count},{min:3,max:4});
+}
+{
+  const text='金色背景里有独角兽';
+  const doc=parseBackgroundContract(JSON.stringify({mode:'create',requirements:[req('r1','金色背景','surface',{color:'#D2B36D'}),req('r2','独角兽','subject',{name:'独角兽'},'add')]}),text);
+  assert.equal(doc.requirements[1].value.color,undefined,'背景色不能误传给主体');
+  const placed=parseBackgroundContract(JSON.stringify({mode:'create',requirements:[req('r1','左上角留照片，右上角放独角兽','subject',{name:'独角兽'},'add')]}),'左上角留照片，右上角放独角兽');
+  assert.equal(placed.requirements[0].value.position,'top_right','主体位置应来自主体所在分句');
+  const invented=parseBackgroundContract(JSON.stringify({mode:'create',requirements:[req('r1','独角兽','subject',{name:'独角兽',color:'#FFFFFF',colorName:'白色'},'add')]}),'独角兽');assert.equal(invented.requirements[0].value.color,undefined);
+}
+{
+  const text='浅紫色背景，左上角放一只独角兽插画，右上角放一只独角兽插画，左下角放一只独角兽插画';
+  const doc=parseBackgroundContract(JSON.stringify({mode:'create',requirements:[req('r1',text,'subject',{name:'独角兽插画'},'add')]}),text);
+  assert.deepEqual([...doc.requirements[0].value.positions],['top_left','top_right','bottom_left']);
+  const {plan}=compileBackground(doc);assert.deepEqual(plan.filter(op=>op.type==='PlaceSubject').map(op=>op.position),['top_left','top_right','bottom_left']);
+  const centered=parseBackgroundContract(JSON.stringify({mode:'create',requirements:[req('r1','正中间放独角兽','subject',{name:'独角兽'},'add')]}),'正中间放独角兽');
+  assert.equal(compileBackground(centered).plan.find(op=>op.type==='PlaceSubject').position,'center');
+}
+{
+  const text='放三处金色帐篷线稿';
+  const doc=parseBackgroundContract(JSON.stringify({mode:'patch',requirements:[req('r1',text,'subject',{name:'帐篷线稿',style:'pencil_sketch'},'add')]}),text);doc.turnId='new-turn';
+  const old={type:'shape',x:10,y:10,w:100,h:100,requirementIds:['r1'],turnId:'old-turn'};
+  const {spec,plan}=compileBackground(doc,{prior:{background:{type:'solid',color:'#FFFFFF'},layers:[old]}});
+  for(const op of plan.filter(op=>op.type==='PlaceSubject'))spec.layers.push(nativeLineSubject(op));
+  assert.equal(spec.layers.length,4);assert.equal(verifyBackground(doc,spec).ok,true,'old r1 must not count toward new turn');
+  assert(spec.layers.slice(1).every(layer=>layer.stroke==='#D2B36D'));
+}
 console.log('background contract v2: regression cases and guards passed');
-
+{
+  const text='天马行空梦幻感的背景渲染，并创作3处不一样的独角兽的素材，素材分布在页面四周';for(const extra of [{positions:['top_left','top_right','bottom_left']},{count:{min:3,max:3},positions:['top_left','top_right','bottom_left','bottom_right']},{count:{min:3,max:3},positions:['top_left','top_right','bottom_left']}]){const requirements=[{...req('r1','天马行空梦幻感的背景渲染','atmosphere',{effect:'glow',intensity:'low'}),origin:'inferred'},req('r2','创作3处不一样的独角兽的素材','subject',{name:'独角兽',count:{min:3,max:3},style:'illustration',source:'generate',distinct:true},'add'),req('r3','素材分布在页面四周','subject',{name:'独角兽',distinct:true,source:'generate',...extra},'add')];const doc=parseBackgroundContract(JSON.stringify({mode:'create',requirements}),text),subjects=doc.requirements.filter(r=>r.kind==='subject'),plan=compileBackground(doc).plan;assert.equal(subjects.length,1);assert.deepEqual({...subjects[0].value.count},{min:3,max:3});assert.equal(subjects[0].quote,'创作3处不一样的独角兽的素材，素材分布在页面四周');assert.equal(plan.filter(op=>op.type==='PlaceSubject').length,3);}
+  const separate='创作3处独角兽，右下角另加2处独角兽',requirements=[req('r1','创作3处独角兽','subject',{name:'独角兽',count:3},'add'),req('r2','右下角另加2处独角兽','subject',{name:'独角兽',count:2,position:'bottom_right'},'add')];assert.equal(compileBackground(parseBackgroundContract(JSON.stringify({mode:'create',requirements}),separate)).plan.filter(op=>op.type==='PlaceSubject').length,5);}
+{
+  const firstText='天马行空梦幻感的背景渲染，并创作3处独角兽的素材';
+  const first=parseBackgroundContract(JSON.stringify({mode:'create',requirements:[
+    req('r1','天马行空梦幻感的背景渲染','atmosphere',{effect:'glow',intensity:'low'},'add'),
+    {...req('r2','天马行空梦幻感的背景渲染','surface',{color:'E6E0F8',texture:'paper'}),origin:'inferred'},
+    req('r3','创作3处独角兽的素材','subject',{name:'独角兽',count:{min:3,max:3},positions:['top_left','center','bottom_right'],asset_id:'old-unicorn'},'add')]}),firstText);
+  first.turnId='first';assert.equal(first.requirements[2].value.source,'generate');assert.equal(first.requirements[2].value.asset_id,undefined);
+  const hallucinated=JSON.parse(JSON.stringify(first));hallucinated.requirements[2].value.color='#C9B6E4';hallucinated.requirements[2].value.colorName='梦幻';const corrected=parseBackgroundContract(JSON.stringify(hallucinated),firstText);assert.equal(corrected.requirements[2].value.color,undefined,'background mood must not become invented subject color');
+  const initial=compileBackground(first);assert.equal(initial.spec.background.color,'#E6E0F8');assert.equal(initial.plan.filter(op=>op.type==='PlaceSubject'&&op.assetId).length,0);
+  assert(initial.spec.layers.filter(l=>l.effect==='glow').every(l=>l.shape==='ellipse'));
+  for(const op of initial.plan.filter(op=>op.type==='PlaceSubject'))initial.spec.layers.push({type:'image',assetId:'old-unicorn',groupId:'r3',requirementIds:['r3'],turnId:'first',instanceIndex:op.instanceIndex,...op.box});
+  const prior=initial.spec;
+  const secondText='要三处不一样的素材，随机分布';
+  const second=parseBackgroundContract(JSON.stringify({mode:'create',requirements:[
+    req('r1','要三处不一样的素材','asset',{query:'素材库中三种不同的素材',kind:'library'},'add'),
+    req('r2','三处不一样的素材，随机分布','subject',{name:'',count:{min:3,max:3}},'add'),
+    req('r3','随机分布','layout',{})]}),secondText,prior);
+  assert.equal(second.requirements.some(r=>r.kind==='asset'),false);assert.equal(second.requirements[0].value.name,'独角兽');assert.equal(second.requirements[0].value.distinct,true);
+  assert.equal(second.requirements[0].value.source,'generate');assert.equal(second.requirements[0].op,'set');assert.equal(second.requirements[1].value.distribution,'scattered');
+  const revised=resolveBackgroundMode(second,secondText,prior);revised.turnId='second';const secondResult=compileBackground(revised,{prior});
+  assert.equal(revised.mode,'patch');assert.equal(secondResult.plan.filter(op=>op.type==='PlaceSubject').length,3);
+  assert.equal(secondResult.spec.layers.filter(l=>l.assetId==='old-unicorn').length,0,'old repeated asset must be replaced');
+  assert.equal(verifyPatchPreservation(revised,prior,secondResult.spec).ok,true);
+  const thirdText='素材只保留一个独角兽，另外两个采用云朵/流星等线条装饰，并且背景为梦幻的浅紫粉色晕染';
+  const third=parseBackgroundContract(JSON.stringify({mode:'create',requirements:[
+    req('r1','素材只保留一个独角兽','subject',{name:'独角兽',count:{min:1,max:1},position:'center',asset_id:'old-unicorn'},'set'),
+    req('r2','另外两个采用云朵/流星等线条装饰','subject',{name:'云朵',style:'pencil_sketch'},'add'),
+    req('r3','另外两个采用云朵/流星等线条装饰','subject',{name:'流星',style:'pencil_sketch'},'add'),
+    req('r4','背景为梦幻的浅紫粉色晕染','surface',{color:'#E8D5EE'}),
+    req('r5','浅紫粉色晕染','atmosphere',{effect:'fog',intensity:'medium'})]}),thirdText,prior);
+  const finalDoc=resolveBackgroundMode(third,thirdText,prior);finalDoc.turnId='third';const final=compileBackground(finalDoc,{prior});
+  assert.equal(final.spec.background.type,'wash');assert.equal(final.plan.filter(op=>op.type==='KeepSubject').length,1);
+  assert.equal(final.spec.layers.filter(l=>l.assetId==='old-unicorn').length,1);
+  for(const op of final.plan.filter(op=>op.type==='PlaceSubject')){const layer=nativeLineSubject(op);assert(layer,op.name+' must have a native line executor');final.spec.layers.push(layer);}
+  assert.equal(verifyPatchPreservation(finalDoc,prior,final.spec).ok,true);assert.equal(verifyBackground(finalDoc,final.spec,{allowedIds:new Set(['old-unicorn'])}).ok,true);
+}
 {
   const text='秋天露营，增加线条感的帐篷和篝火';
   const doc=parseBackgroundContract(JSON.stringify({mode:'create',requirements:[

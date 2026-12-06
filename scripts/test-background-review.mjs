@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
-import {parseCoverageReview,parsePageReview} from '../worker/background-design.js';
+import {parseBackgroundContract,parseCoverageReview,parsePageReview} from '../worker/background-design.js';
 
 const request='秋天露营，帐篷、篝火、有点雾，角落能贴我拍的星空照片，别太干净';
 const doc={requirements:[{id:'r1',quote:'帐篷',kind:'subject'},{id:'r2',quote:'有点雾',kind:'atmosphere'},{id:'r3',quote:'角落能贴我拍的星空照片',kind:'region'}]};
@@ -28,4 +28,14 @@ assert.equal(context.previewComparing,true);
 context.html2canvas=async()=>{throw Error('capture failed');};
 await assert.rejects(vm.runInContext("captureComposedPage({layers:[]},{id:'new'},{id:'chat'})",context));
 assert.equal(context.aiPreview,original,'failed screenshot must restore previous preview');
+const understandSource=app.slice(app.indexOf('async function understandBackground'),app.indexOf('async function designImageThumbnail'));
+const input='浅紫色背景';
+const contract=JSON.stringify({mode:'create',requirements:[{id:'r1',quote:input,kind:'surface',value:{color:'#D8C8EC'},origin:'explicit',op:'set'}]});
+const replies=[contract,JSON.stringify({ok:true,missing:[],conflicts:[],extras:[]})];
+const audit=vm.createContext({libraryAssets:[],BACKGROUND_CONTRACT_PROMPT:'contract',BACKGROUND_COVERAGE_PROMPT:'coverage',requestDesignReply:async()=>replies.shift(),parseBackgroundContract,parseCoverageReview});
+vm.runInContext(understandSource,audit);
+const trace={};const understood=await vm.runInContext('understandBackground',audit)({},input,null,[],[],trace);
+assert.equal(understood.doc.requirements[0].value.color,'#D8C8EC');
+assert.equal(trace.contractRaw,contract);
+assert.equal(trace.coverageAttempts.length,1);
 console.log('independent review verdicts and page-capture cleanup passed');

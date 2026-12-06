@@ -259,8 +259,8 @@ export default {async fetch(request,env){
       const access=await aiAccess(input,env);if(access.error)return access.error;const aiKey=access.key;
       if(!aiKey)return json({error:"AI 服务尚未配置，请联系管理员设置统一 API Key"},503);
       const hasImage=input.image!==undefined;
-      if(typeof input.prompt!=="string"||!input.prompt.trim()||input.prompt.length>1500||(hasImage&&(typeof input.image!=="string"||input.image.length>1500000||!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(input.image))))return json({error:"图片生成请求格式无效"},400);
-      const upstream=await fetch("https://api.siliconflow.cn/v1/images/generations",{method:"POST",headers:{"Authorization":"Bearer "+aiKey,"Content-Type":"application/json"},body:JSON.stringify({model:"Kwai-Kolors/Kolors",prompt:input.prompt,...(hasImage?{image:input.image}:{}),image_size:"1024x1024",num_inference_steps:20,guidance_scale:7.5})});
+      if(typeof input.prompt!=="string"||!input.prompt.trim()||input.prompt.length>1500||(input.negative_prompt!==undefined&&(typeof input.negative_prompt!=="string"||input.negative_prompt.length>1000))||(hasImage&&(typeof input.image!=="string"||input.image.length>1500000||!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(input.image))))return json({error:"图片生成请求格式无效"},400);
+      const upstream=await fetch("https://api.siliconflow.cn/v1/images/generations",{method:"POST",headers:{"Authorization":"Bearer "+aiKey,"Content-Type":"application/json"},body:JSON.stringify({model:"Kwai-Kolors/Kolors",prompt:input.prompt,...(typeof input.negative_prompt==="string"?{negative_prompt:input.negative_prompt}:{}),...(hasImage?{image:input.image}:{}),image_size:"1024x1024",num_inference_steps:20,guidance_scale:7.5})});
       const result=await upstream.json();
       if(!upstream.ok)return json({error:result.message||result.error||"Kolors 生成失败"},upstream.status);
       const imageUrl=result.images?.[0]?.url;
